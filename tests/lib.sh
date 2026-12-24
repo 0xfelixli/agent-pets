@@ -20,7 +20,8 @@ fail() {
   exit 1
 }
 pass() {
-  grep -E "agent_pets|lua" "$TMP/log" | grep -i -E "WARN|ERROR|panic|traceback" && fail "the plugin logged problems"
+  # 只认日志级别。重启插件时 server 会记一行 INFO，里面带着 error="context canceled"，那不算问题
+  grep -E "agent_pets|lua" "$TMP/log" | grep -E "level=(WARN|ERROR)| (WARN|ERROR) |panic|traceback" && fail "the plugin logged problems"
   echo "PASS $(basename "$0")"
 }
 # wait_for 说明 命令...：8 秒内命令成功就继续
