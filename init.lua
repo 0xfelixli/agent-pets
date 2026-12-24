@@ -9,6 +9,7 @@
 --   bar.lua    宠物栏窗格 felix.pets.bar
 --   peek.lua   预览和遥控窗格 felix.pets.peek
 --   relay.lua  功能模块：给几只猫同时发话、把结果交给别的 agent、「它做完就告诉它们」
+--   conflicts.lua  功能模块：冲突雷达，标出同时在一个仓库或目录里干活的 agent
 --
 -- 功能模块是一张表，放进下面的 model.features，下面这些字段都可以不写：
 --   methods   = { 名字 = { title, description, keys, args, run = function(bar, args) end } }  并进宠物栏的方法，带按键的必须有 title
@@ -31,6 +32,7 @@ local bar = require("agent_pets.bar")
 model.features = {
   { on_change = bar.titles },
   require("agent_pets.relay"),
+  require("agent_pets.conflicts"),
 }
 
 bar.register()
