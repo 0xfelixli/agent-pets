@@ -73,11 +73,19 @@ end
 local WORD = { blocked = "needs you", error = "failed", done = "done", working = "working", idle = "idle", seen = "reviewed" }
 function U.word(a) return WORD[U.look(a)] end
 
--- 终端标题里有用的部分。Claude Code 的标题是「✳ 任务摘要」，开头那个符号会转，去掉；只写了程序名的不算
+-- 标题开头那个会转的符号：盲文点阵、花形符号、圆点。别的单个字符（比如 Pi 的 π）是名字的一部分，留着
+local function spinner(char)
+  local ok, code = pcall(utf8.codepoint, char)
+  if not ok or utf8.len(char) ~= 1 then return false end
+  return (code >= 0x2800 and code <= 0x28FF) or (code >= 0x2700 and code <= 0x27BF)
+    or code == 0xB7 or code == 0x2A or code == 0x25CF or code == 0x25CB
+end
+
+-- 终端标题里有用的部分。Claude Code 的标题是「✳ 任务摘要」，开头的符号去掉；只写了程序名的不算
 local function useful_title(a)
   local title = (a.title or ""):gsub("^%s+", ""):gsub("%s+$", "")
   local first, rest = title:match("^(%S+)%s+(.+)$")
-  if first and U.width(first) == 1 and not first:match("^[%w]$") then title = rest end
+  if first and spinner(first) then title = rest end
   local plain = title:lower():gsub("[%s%-_]", "")
   if title == "" or plain == (a.app or ""):lower():gsub("[%s%-_]", "") then return nil end
   return title

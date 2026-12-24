@@ -43,6 +43,7 @@ start_server() {
   # 收到 status:<记录> 就改报那个状态，收到 say:<文字> 就把文字打到屏幕上
   cat >"$TMP/agent.sh" <<'AGENT'
 #!/bin/sh
+stty -echo # 屏幕上只留它自己打的字，不留打给它的字
 printf '\033]7501;%s\033\\' "$3"
 echo "$2 is ready"
 while IFS= read -r line; do
@@ -88,3 +89,5 @@ active_tab() { rex api call session.view "{\"session_id\":\"${1:-$SID}\"}" | jq 
 tab_of() { rex api call session.list_blocks "{\"session_id\":\"${2:-$SID}\"}" | jq -r --arg b "$1" '.blocks[] | select(.block_id == $b) | .window_id'; }
 on_tab_of() { [ "$(active_tab)" = "$(tab_of "$1")" ]; }
 state_of() { pets ".pets[] | select(.id == \"$1\") | .state"; }
+# 给 wait_for 用。注意 wait_for 的参数只展开一次，所以条件要写成函数，不能写成 [ "$(...)" = x ]
+is_state() { [ "$(state_of "$1")" = "$2" ]; }

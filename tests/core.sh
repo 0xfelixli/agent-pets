@@ -23,7 +23,7 @@ shows "2 need you" || fail "the header should count two blocked agents"
 # 等得久的排前面
 [ "$(pets '.pets[1].id')" = "$WORKING" ] || fail "the agent blocked later should be second in the queue"
 to_agent "$WORKING" "status:state=working:app=demo"
-wait_for "the agent did not go back to working" [ "$(sleep 0.3; state_of "$WORKING")" = working ]
+wait_for "the agent did not go back to working" is_state "$WORKING" working
 
 # 空格在要处理的里面转：blocked -> done -> blocked
 shows "1/4" || fail "the first cat should be selected at the start"
@@ -86,10 +86,25 @@ key_to "$PEEK" 3 enter
 sleep 0.5
 grep -q -x "3" "$TMP/got.asker" && fail "keys should stop reaching the agent after remote is off"
 
+# Claude Code 屏幕底部的输入框，预览时不显示，遥控时显示
+CLAUDE=$(agent claude "state=blocked:kind=question:app=claude-code")
+wait_for "the new agent never showed up" is_state "$CLAUDE" blocked
+to_agent "$CLAUDE" "say:Which region?"
+to_agent "$CLAUDE" "say:────────────────────"
+to_agent "$CLAUDE" "say:❯ type here"
+to_agent "$CLAUDE" "say:────────────────────"
+call go "{\"id\":\"$CLAUDE\"}" >/dev/null
+wait_for "the preview did not show the new agent" shows_in "$PEEK" "Which region?"
+shows_in "$PEEK" "type here" && fail "the preview should hide Claude Code's input box"
+key_to "$PEEK" tab
+wait_for "remote should show the input box" shows_in "$PEEK" "type here"
+key_to "$PEEK" "ctrl+]"
+wait_for "ctrl+] should turn remote off again" remote_off
+
 # 按键列表
 key "shift+/"
 wait_for "? should list the keys" shows "Next Waiting Agent"
 key esc
-wait_for "esc should close the key list" shows "needs you"
+wait_for "esc should close the key list" shows "need you"
 screen
 pass

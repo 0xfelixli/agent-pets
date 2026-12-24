@@ -53,17 +53,38 @@ local function refresh(self)
   self:redraw()
 end
 
--- 按窗格宽度折行，结果留着，文字或宽度变了才重算
+local function is_rule(line)
+  return line:find("^[%s─━]+$") ~= nil and line:find("[─━]") ~= nil
+end
+
+-- 预览时去掉屏幕底部的输入框和状态栏，不然窄窗格里只看得到它们，看不到回答。遥控时不去：那时就是要看输入框。
+-- 每个程序的底部不一样，这里只认得 Claude Code 的：一条横线，下面一行以 ❯ 开头
+local CHROME = {
+  ["claude-code"] = function(rows)
+    for i = #rows, 2, -1 do
+      if rows[i]:find("^❯") and is_rule(rows[i - 1]) then return i - 2 end
+    end
+  end,
+}
+
+-- 按窗格宽度折行，结果留着，文字、宽度或者遥控开关变了才重算
 local function lines(self, w)
   local c = self.cache
-  if c.lines and c.lines_w == w then return c.lines end
+  local key = w .. (c.remote and "r" or "")
+  if c.lines and c.lines_key == key then return c.lines end
+  local rows = {}
+  for raw in ((c.text or "") .. "\n"):gmatch("([^\n]*)\n") do rows[#rows + 1] = (raw:gsub("[\t\r]", " ")) end
+  local a = model.by_id[c.agent or ""]
+  local keep = not c.remote and a and CHROME[a.app] and CHROME[a.app](rows) or #rows
+  while keep > 0 and rows[keep]:find("^%s*$") do keep = keep - 1 end
   local out = {}
-  for raw in ((c.text or "") .. "\n"):gmatch("([^\n]*)\n") do
-    local wrapped = rex.text.wrap((raw:gsub("[\t\r]", " ")), w)
+  for i = 1, keep do
+    -- 整行的横线比窗格宽，折成几行很难看，截到窗格宽
+    local wrapped = is_rule(rows[i]) and { U.fit(rows[i], w) } or rex.text.wrap(rows[i], w)
     if #wrapped == 0 then out[#out + 1] = "" end
     for _, l in ipairs(wrapped) do out[#out + 1] = l end
   end
-  c.lines, c.lines_w = out, w
+  c.lines, c.lines_key = out, key
   return out
 end
 
