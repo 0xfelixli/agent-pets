@@ -24,6 +24,7 @@ local M = {
 --   stamp                       那条记录的 updated_at 原文，用来判断「看过的是不是这一次的结果」
 --   since                       进入当前状态的时间（秒）
 --   title, cwd                  终端标题、前台进程所在目录
+--   pid                         报这个状态的程序的进程号（见 read_process）
 --   seen, rank                  排序时算出来的：这次结果看过没有、排第几档
 
 -- ---------- 存盘 ----------
@@ -40,6 +41,10 @@ do
     for key in pairs(M.store) do
       if type(saved[key]) == "table" then M.store[key] = saved[key] end
     end
+  elseif text and text ~= "" then
+    -- 读不懂的文件不直接盖掉，留一份好让人看是怎么坏的
+    os.rename(path, path .. ".unreadable")
+    rex.log("warn", "agent_pets: " .. path .. " is not valid JSON; moved it to " .. path .. ".unreadable and started empty")
   end
 end
 
@@ -54,8 +59,10 @@ function M.save()
     local tmp = path .. ".tmp"
     local file = io.open(tmp, "w")
     if not file then return rex.log("warn", "agent_pets: cannot write " .. tmp) end
-    file:write(rex.json.encode(M.store))
-    file:close()
+    local wrote = file:write(rex.json.encode(M.store))
+    local closed = file:close()
+    -- 没写全（比如盘满了）就不改名，原来那份好的留着
+    if not wrote or not closed then return rex.log("warn", "agent_pets: could not finish writing " .. tmp) end
     rex.exec({ "/bin/chmod", "600", tmp }, { timeout = 5 }) -- 里面有任务的文字
     os.rename(tmp, path)
   end)
@@ -145,11 +152,13 @@ local function method(a, name, args)
 end
 M.method = method
 
--- 一个终端可以报多条记录（一个 agent 带几个 worker），取最需要你的那条
+-- 一个终端可以报多条记录（一个 agent 带几个 worker），合成一个状态：有在等你的算等你，有出错的算出错，
+-- 还有在干活的就算在干活。「做完」排在「干活」后面：一个 worker 先做完不等于这个终端做完了，接力规则也靠这个不提前触发
+local MERGE_RANK = { blocked = 1, error = 2, working = 3, done = 4, idle = 5 }
 local function worst(records)
   local best
   for _, r in ipairs(records or {}) do
-    if STATE_RANK[r.state] and (not best or STATE_RANK[r.state] < STATE_RANK[best.state]) then best = r end
+    if MERGE_RANK[r.state] and (not best or MERGE_RANK[r.state] < MERGE_RANK[best.state]) then best = r end
   end
   return best
 end
@@ -177,11 +186,21 @@ local function transitioned(a, before)
   if before ~= "" then M.emit("on_state", a, before) end
 end
 
+-- 读前台进程：它在哪个目录，以及它是谁。
+-- pid 只在状态记录更新过之后才重新记：刚报过状态的程序一定还活着，所以这时的前台进程就是那个 agent。
+-- 之后如果 agent 退出了却没清掉状态，前台换成了 shell，pid 对不上，act.ready 就不会往里发东西
+local function read_process(a)
+  local p = method(a, "process")
+  local fg = p and p.foreground
+  if not fg then return end
+  a.cwd = fg.cwd or a.cwd
+  if a.pid_stamp ~= a.stamp or not a.pid then a.pid, a.pid_stamp = fg.pid, a.stamp end
+end
+
 local function read_details(a)
   local t = method(a, "title")
   a.title = t and t.title or ""
-  local p = method(a, "process")
-  a.cwd = p and p.foreground and p.foreground.cwd or a.cwd
+  read_process(a)
 end
 
 -- ---------- 全量扫描 ----------
@@ -199,6 +218,11 @@ function M.scan()
   end
   local found, changes = {}, {}
   local alive, complete = {}, true -- 还在的终端；有会话没列出来就不算数
+  -- 扫描中途会让出去，这期间新记下的东西（比如刚开的 agent 的任务名）不在这次的终端清单里，不能当成「终端没了」清掉
+  local known = {}
+  for _, key in ipairs { "seen", "tasks" } do
+    for id in pairs(M.store[key]) do known[id] = true end
+  end
   for _, s in ipairs(all.sessions or {}) do
     local view = rex.call("session.view", { session_id = s.session_id })
     local tabs, labels = {}, {}
@@ -224,15 +248,18 @@ function M.scan()
           if before then changes[#changes + 1] = { a, before } end
           read_details(a)
           found[a.id] = a
+        elseif not status and M.by_id[a.id] then
+          found[a.id] = a -- 这一次没读到不等于它没了，留着上次的
         end
       end
     end
   end
   M.by_id, M.error, M.scanned = found, nil, true
+  M.terminals = complete and alive or M.terminals -- 所有还开着的窗格，给功能模块判断「终端还在不在」
   -- 终端关了，它的记号也不用留。只看终端在不在，不看它有没有状态：刚开的 agent 还没报状态，任务名要留着
   for _, key in ipairs { "seen", "tasks" } do
     for id in pairs(M.store[key]) do
-      if complete and not alive[id] then M.store[key][id] = nil M.save() end
+      if complete and known[id] and not alive[id] then M.store[key][id] = nil M.save() end
     end
   end
   M.sort()
@@ -269,17 +296,27 @@ local function refresh(session_id, block_id)
     return M.changed()
   end
   local before = apply(a, r)
-  if before then transitioned(a, before) end
+  if before then
+    read_process(a)
+    transitioned(a, before)
+  end
   M.changed()
 end
 
 rex.on("terminal.program_status_changed", function(ctx, ev) refresh(ev.session_id or ctx.session_id, ev.block_id or ctx.block_id) end)
 rex.on("terminal.program_status_removed", function(ctx, ev) refresh(ev.session_id or ctx.session_id, ev.block_id or ctx.block_id) end)
+-- 标题开头那个会转的符号不算标题变了：干活的 agent 一秒转好几次，每次都重排重画不值得
+local function steady(title)
+  local first, rest = (title or ""):match("^%s*(%S+)%s+(.*)$")
+  return first and #first <= 4 and not first:find("%w") and rest or title or ""
+end
+
 rex.on("terminal.title_changed", function(ctx, ev)
   local a = M.by_id[ev.block_id or ctx.block_id]
   if a and M.active() then
+    local before = a.title
     a.title = ev.title or ""
-    M.changed()
+    if steady(before) ~= steady(a.title) then M.changed() end
   end
 end)
 rex.on("block_closed", function(ctx, ev)

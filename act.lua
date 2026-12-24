@@ -32,14 +32,51 @@ function A.send(a, parts)
   return true
 end
 
--- 发一段话并提交。粘贴后跟回车，程序开没开 bracketed paste 都会提交
+local SHELLS = { sh = true, bash = true, zsh = true, fish = true, dash = true, ksh = true, tcsh = true, csh = true,
+  nu = true, elvish = true, xonsh = true, pwsh = true }
+
+-- 前台是不是一个等着敲命令的 shell。跑脚本的 shell（sh agent.sh）不算：它的参数里有脚本名
+local function at_prompt(fg)
+  if not SHELLS[fg.name or ""] then return false end
+  local r = rex.exec({ "/bin/ps", "-o", "args=", "-p", tostring(fg.pid) }, { timeout = 3 })
+  if not r or not r.ok then return true end -- 查不出来就当它是，宁可不发
+  local first = true
+  for word in (r.stdout or ""):gmatch("%S+") do
+    if not first and word:sub(1, 1) ~= "-" then return false end
+    first = false
+  end
+  return true
+end
+
+A.DIALOG = "It is showing a dialog. Answer it with its own keys: v, then tab"
+
+-- 现在能不能往这个 agent 里发一段话并回车。不能的时候返回 nil 和原因。两种情况不能：
+--   它在等你回答：屏幕上是个选项框，文字打不进去，回车会选中高亮的那一项，不一定是你要的
+--   报状态的那个程序已经不在前台了（退出了没清状态，终端回到了 shell）：发过去的话会被当成命令执行
+function A.ready(a)
+  if a.state == "blocked" then return nil, A.DIALOG end
+  local p, err = model.method(a, "process")
+  local fg = p and p.foreground
+  if not fg then return nil, "Could not check what runs in that terminal" .. (err and ": " .. text(err) or "") end
+  if a.pid and fg.pid ~= a.pid then return nil, "The program that reported this status no longer runs there" end
+  if at_prompt(fg) then return nil, "That terminal is at a shell prompt, not in an agent" end
+  return true
+end
+
+-- 发一段话并提交。粘贴后跟回车，程序开没开 bracketed paste 都会提交。先过 A.ready
 function A.tell(a, message)
+  local ok, why = A.ready(a)
+  if not ok then return nil, why end
   return A.send(a, { { paste = message }, { key = "enter" } })
 end
 
 -- 给 agent 回一句话。message 没给就在 self 这个窗格里问。发出去就算这次的结果看过了
 function A.reply(self, a, message)
   if not a then return { ok = false, error = "no agent selected" } end
+  if a.state == "blocked" then
+    A.say(self, A.DIALOG)
+    return { ok = false, error = A.DIALOG }
+  end
   local name = U.fit(U.name(a), 40)
   message = message or self:input { title = "Reply to " .. name }
   if not message or message == "" then return { ok = false, error = "cancelled" } end

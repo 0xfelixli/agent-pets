@@ -44,7 +44,7 @@ shows "●" && fail "no cat should show ● after the marks are cleared"
 # 没有记号时发给选中的那只；这次走按键：b，打字，回车
 pick "$ALPHA"
 key b
-wait_for "b should ask what to send" shows "Send to 1 agent"
+wait_for "b should ask what to send, and name who gets it" shows "Send to demo"
 rex send -s "$SID" -b "$BAR" "ping one"
 key enter
 wait_for "the typed broadcast did not reach the selected agent" has alpha "ping one"
@@ -58,7 +58,7 @@ pick "$BETA"; call mark >/dev/null
 pick "$ALPHA"
 [ "$(call handoff '{"text":"Review this work:"}' | jq -r '.ok, .sent' | tr '\n' ' ')" = "true 1 " ] || fail "handoff should reach the marked agent"
 wait_for "the hand-off instruction did not arrive" has beta "Review this work:"
-wait_for "the hand-off should say whose output it is" has beta "Output of demo (in "
+wait_for "the hand-off should say whose output it is" has beta "output of another agent (demo, in "
 wait_for "the hand-off should carry the source's output" has beta "the answer is 42"
 has gamma "Review this work:" && fail "an unmarked agent got the hand-off"
 

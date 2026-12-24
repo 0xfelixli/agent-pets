@@ -188,7 +188,8 @@ local function draw(self, f)
     local at = locate(self)
     local row = math.floor((at - 1) / cols)
     local top = math.max(0, math.min(c.top or 0, row), row - room + 1)
-    c.top, c.grid = top, { cols = cols, y = 2, room = room }
+    -- list 记下画的是哪一份：点的时候按画出来的那份找，这中间重排了也不会点到别的猫
+    c.top, c.grid = top, { cols = cols, y = 2, room = room, top = top, list = list }
     local tick = c.tick or 0
     for i = top * cols + 1, math.min(#list, (top + room) * cols) do
       local col, r = (i - 1) % cols, math.floor((i - 1) / cols) - top
@@ -198,8 +199,13 @@ local function draw(self, f)
     local more = #list - (top + room) * cols
     if more > 0 then table.insert(parts, 1, { "+" .. more .. " below · ", S.dim }) end
     U.line(f, h - 1, parts)
+  elseif #list > 0 and h >= 3 then
+    -- 矮到画不下猫：至少说出选中的是谁，按键作用在谁身上要看得见
+    local at = locate(self)
+    U.line(f, h - 1, detail(self, list[at], at))
   end
   local last = f:row(h)
+  c.hints = nil
   if c.msg then
     U.line(f, h, { { c.msg, c.msg_bad and S.error or S.bold } })
   else
@@ -296,8 +302,8 @@ local function mouse(self, ev)
   if ev.kind ~= "press" or ev.button ~= "left" then return end
   local col, row = math.floor((ev.x - 1) / CW), math.floor((ev.y - g.y) / CH)
   if ev.y < g.y or col >= g.cols or row >= g.room then return end
-  local a = model.list[(c.top + row) * g.cols + col + 1]
-  if a then go(self, a) end
+  local a = g.list[(g.top + row) * g.cols + col + 1]
+  if a and model.by_id[a.id] == a then go(self, a) end
 end
 
 -- ---------- 窗格类型 ----------

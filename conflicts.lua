@@ -6,21 +6,24 @@ local act = require("agent_pets.act")
 local bar = require("agent_pets.bar")
 local U = require("agent_pets.ui")
 
-local PER_SCAN = 8 -- 一次扫描最多查这么多个新目录，剩下的下次再查，免得一次扫描拖太久
+local PER_SCAN = 4   -- 一次扫描最多查这么多个目录，剩下的下次再查，免得一次扫描拖太久
+local RECHECK = 600  -- 查过的目录隔这么久（秒）再查一次：目录后来可能变成仓库，或者不再是
 local ACTIVE = { working = true, blocked = true }
 local HOME = rex.fs.home_dir()
 
--- 目录 -> 它所在的 git 工作区根目录；不在仓库里记 false；还没查过是 nil
-local roots = {}
+-- 目录 -> 它所在的 git 工作区根目录；不在仓库里记 false；还没查过是 nil。checked 是各目录上次查的时间
+local roots, checked = {}, {}
 -- 有冲突的地方，和每个卷进去的 agent 属于哪一组
 local groups, group_of = {}, {}
 
 -- ---------- 在哪干活 ----------
 
 -- 查一个目录的工作区根。同一个仓库的两个 worktree 根不同，所以天然算两个地方
+-- 返回 false 表示超时了：这次扫描别再查别的，免得几个卡住的目录把插件拖住
 local function resolve(dir)
-  local r = rex.exec({ "git", "-C", dir, "rev-parse", "--show-toplevel" }, { timeout = 5 })
-  if r and r.timed_out then return end -- 没查出来，下次扫描再试
+  local r = rex.exec({ "git", "-C", dir, "rev-parse", "--show-toplevel" }, { timeout = 2 })
+  if r and r.timed_out then return false end -- 没查出来，下次扫描再试
+  checked[dir] = os.time()
   local root = r and r.ok and (r.stdout or ""):gsub("%s+$", "") or ""
   -- 不在仓库里，或者机器上没有 git：都按目录本身算
   roots[dir] = root ~= "" and root or false
@@ -70,12 +73,20 @@ end
 
 return {
   on_scan = function(agents)
-    local looked = 0
+    local looked, now, used = 0, os.time(), {}
     for _, a in ipairs(agents) do
-      if a.cwd and roots[a.cwd] == nil and looked < PER_SCAN then
-        looked = looked + 1
-        resolve(a.cwd)
+      local dir = a.cwd
+      if dir then
+        used[dir] = true
+        if looked < PER_SCAN and (roots[dir] == nil or now - (checked[dir] or 0) > RECHECK) then
+          looked = looked + 1
+          if resolve(dir) == false then looked = PER_SCAN end
+        end
       end
+    end
+    -- 没有 agent 在用的目录不用记着
+    for dir in pairs(roots) do
+      if not used[dir] then roots[dir], checked[dir] = nil, nil end
     end
   end,
 

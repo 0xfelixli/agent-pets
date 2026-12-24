@@ -16,15 +16,27 @@ local function owner(self)
   return model.bars[self.options.bar or ""] or select(2, next(model.bars))
 end
 
+-- 遥控开着时就钉在那一个 agent 上：选中项变了、列表重排了都不跟，免得按键落到别的 agent 里。
+-- 没有宠物栏时自己挑一个也钉住，它不等你了也不自动换，按空格才换
 local function target(self)
+  local c = self.cache
+  if c.remote then return model.by_id[c.remote] end
   local b = owner(self)
   if b then return bar.selected(b) end
-  return model.by_id[self.state.id or ""] or model.queue()[1] or model.list[1]
+  local a = model.by_id[self.state.id or ""] or model.queue()[1] or model.list[1]
+  self.state.id = a and a.id
+  return a
 end
+
+local set_remote
 
 -- 平时每秒读它现在的屏幕。往上翻过了头就读一次历史，翻回最下面再回到实时
 local function refresh(self)
   local c = self.cache
+  if c.remote and not model.by_id[c.remote] then
+    set_remote(self, false)
+    act.say(self, "That agent is gone, so remote control stopped", true)
+  end
   local a = target(self)
   if not a then
     c.agent, c.text, c.lines, c.history = nil, nil, nil, nil
@@ -111,7 +123,7 @@ local function draw(self, f)
   local room = h - 2
   local all = lines(self, w)
   -- 屏幕上的翻到顶了还想往上：下一次读历史
-  if (c.scroll or 0) > #all - room and not c.history then c.want_history = true end
+  if (c.scroll or 0) > 0 and c.scroll > math.max(0, #all - room) and not c.history then c.want_history = true end
   c.scroll = math.max(0, math.min(c.scroll or 0, #all - room))
   c.page = math.max(1, room - 1)
   local last = #all - c.scroll
@@ -134,8 +146,11 @@ end
 -- 按键事件里的名字和终端 input 方法认的名字不全一样
 local ALIAS = { esc = "escape", pagedown = "page_down", pageup = "page_up", pgdn = "page_down", pgup = "page_up", ["return"] = "enter", del = "delete" }
 
-local function set_remote(self, on)
-  self.cache.remote = on or nil
+-- cache.remote 是被遥控的那个 agent 的 id，不只是一个开关
+function set_remote(self, on)
+  local c = self.cache
+  c.remote = on and c.agent and model.by_id[c.agent] and c.agent or nil
+  c.lines = nil
   self:redraw()
 end
 
@@ -210,9 +225,11 @@ local NORMAL = {
 NORMAL.page_up, NORMAL.page_down = NORMAL.pageup, NORMAL.pagedown
 
 local function key(self, ev)
-  local a = model.by_id[self.cache.agent or ""]
-  if self.cache.remote then
-    if ev.key == LEAVE or not a then return set_remote(self, false) end
+  local c = self.cache
+  local a = model.by_id[c.agent or ""]
+  if c.remote then
+    -- 只发给开遥控时的那个 agent，而且画面上显示的必须就是它；对不上就停，这个键不发
+    if ev.key == LEAVE or not a or a.id ~= c.remote then return set_remote(self, false) end
     return forward(self, a, ev)
   end
   local handler = NORMAL[ev.key]
@@ -254,13 +271,13 @@ rex.block_type {
       args = { on = "boolean" },
       run = function(self, args)
         set_remote(self, args.on)
-        return { ok = true, remote = self.cache.remote or false }
+        return { ok = true, remote = self.cache.remote ~= nil }
       end,
     },
     showing = {
       description = "Say which agent the pane shows and the text it shows",
       run = function(self)
-        return { id = self.cache.agent, text = self.cache.text, remote = self.cache.remote or false }
+        return { id = self.cache.agent, text = self.cache.text, remote = self.cache.remote ~= nil }
       end,
     },
   },

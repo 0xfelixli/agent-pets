@@ -41,7 +41,7 @@ start_server() {
   ln -s "$ROOT" "$TMP/config/agent_pets"
   echo "rex.plugin{ name = \"agent_pets\", module = \"agent_pets\", settings = { state = \"$TMP/state.json\", $SETTINGS } }" >"$TMP/config/init.lua"
   # 假 agent：报告一次状态，然后把收到的每一行记到 got.<名字>。
-  # 收到 status:<记录> 就改报那个状态，收到 say:<文字> 就把文字打到屏幕上
+  # 收到 status:<记录> 就改报那个状态，收到 say:<文字> 就把文字打到屏幕上，收到 quit 就退出（状态不清，像崩了一样）
   cat >"$TMP/agent.sh" <<'AGENT'
 #!/bin/sh
 stty -echo # 屏幕上只留它自己打的字，不留打给它的字
@@ -52,6 +52,7 @@ while IFS= read -r line; do
   case "$line" in
     status:*) printf '\033]7501;%s\033\\' "${line#status:}" ;;
     say:*) echo "${line#say:}" ;;
+    quit) exit 0 ;;
   esac
 done
 sleep 600

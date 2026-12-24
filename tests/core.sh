@@ -56,10 +56,15 @@ to_agent "$DONE" "status:state=working:app=demo"
 to_agent "$DONE" "status:state=done:app=demo"
 wait_for "a new result should need review again" shows "1 to review"
 
-# 回一句话
+# 回一句话。正在等你回答的不能这样回：它屏幕上是个选项框，要用遥控
+call go "{\"id\":\"$IDLE\"}" >/dev/null
+call reply '{"text":"next, fix the tests"}' >/dev/null || fail "the reply method failed"
+wait_for "the reply did not reach the agent" grep -q -x "next, fix the tests" "$TMP/got.sleeper"
 call go "{\"id\":\"$BLOCKED\"}" >/dev/null
-call reply '{"text":"yes, go ahead"}' >/dev/null || fail "the reply method failed"
-wait_for "the reply did not reach the agent" grep -q -x "yes, go ahead" "$TMP/got.asker"
+[ "$(call reply '{"text":"yes, go ahead"}' | jq -r .ok)" = false ] || fail "a reply to an agent that shows a dialog should be refused"
+shows "showing a dialog" || fail "the bar should say why the reply was refused"
+sleep 0.5
+grep -q "yes, go ahead" "$TMP/got.asker" 2>/dev/null && fail "a refused reply reached the agent"
 
 # 预览跟着选中项；遥控时按键发给 agent
 PEEK=$(call peek | jq -r .id)
