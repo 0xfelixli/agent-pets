@@ -34,21 +34,48 @@ M.store = { seen = {}, tasks = {}, chains = {} }
 local settings = rex.settings or {}
 local path = settings.state or (rex.fs.home_dir() .. "/.local/state/agent-pets/state.json")
 
+-- 只收形状对的内容：文件可能是手改过的或者别的程序写的，一个形状不对的条目不该让每次扫描都出错
+local function strings(list)
+  local out = {}
+  for _, v in ipairs(type(list) == "table" and list or {}) do
+    if type(v) == "string" then out[#out + 1] = v end
+  end
+  return out
+end
+
+local function load(saved)
+  for id, stamp in pairs(type(saved.seen) == "table" and saved.seen or {}) do
+    if type(id) == "string" and type(stamp) == "string" then M.store.seen[id] = stamp end
+  end
+  for id, t in pairs(type(saved.tasks) == "table" and saved.tasks or {}) do
+    if type(id) == "string" and type(t) == "table" and type(t.text) == "string" then
+      M.store.tasks[id] = { text = t.text, link = type(t.link) == "string" and t.link or nil }
+    end
+  end
+  for _, c in ipairs(type(saved.chains) == "table" and saved.chains or {}) do
+    local to = type(c) == "table" and strings(c.to) or {}
+    if #to > 0 and type(c.from) == "string" and type(c.text) == "string" then
+      M.store.chains[#M.store.chains + 1] = {
+        from = c.from, to = to, text = c.text, pid = tonumber(c.pid), tries = tonumber(c.tries),
+        ready = type(c.ready) == "string" and c.ready or nil, at = tonumber(c.at),
+      }
+    end
+  end
+end
+
 do
   local text = rex.fs.exists(path) and rex.fs.read(path)
   local ok, saved = pcall(rex.json.decode, text or "")
   if ok and type(saved) == "table" then
-    for key in pairs(M.store) do
-      if type(saved[key]) == "table" then M.store[key] = saved[key] end
-    end
+    load(saved)
   elseif text and text ~= "" then
     -- 读不懂的文件不直接盖掉，留一份好让人看是怎么坏的
     os.rename(path, path .. ".unreadable")
-    rex.log("warn", "agent_pets: " .. path .. " is not valid JSON; moved it to " .. path .. ".unreadable and started empty")
+    rex.log("warn", "agent_pets: " .. path .. " does not hold a saved state; moved it to " .. path .. ".unreadable and started empty")
   end
 end
 
-local saving
+local saving, save_failed
 -- 改了 M.store 之后调用。半秒内的多次改动合成一次写盘；先写临时文件再改名，读的人不会读到半个文件
 function M.save()
   if saving then return end
@@ -64,7 +91,10 @@ function M.save()
     -- 没写全（比如盘满了）就不改名，原来那份好的留着
     if not wrote or not closed then return rex.log("warn", "agent_pets: could not finish writing " .. tmp) end
     rex.exec({ "/bin/chmod", "600", tmp }, { timeout = 5 }) -- 里面有任务的文字
-    os.rename(tmp, path)
+    local renamed, why = os.rename(tmp, path)
+    -- 存不了的话任务名和接力规则重启后就没了，要让人知道；只在开始失败的那一次说，免得刷屏
+    if not renamed and not save_failed then rex.log("warn", "agent_pets: could not save " .. path .. ": " .. tostring(why)) end
+    save_failed = not renamed
   end)
 end
 

@@ -108,7 +108,12 @@ local HINTS = {
 local function draw(self, f)
   local w, h = f.width, f.height
   local c = self.cache
-  if w < 20 or h < 3 then return end
+  c.small = w < 20 or h < 3
+  if c.small then
+    -- 小到画不下：遥控开着的话至少要看得见；下一个按键不会发出去，见 key
+    if c.remote and w >= 1 and h >= 1 then f:print(1, 1, S.selected(U.fit("REMOTE", w))) end
+    return
+  end
   local a = model.by_id[c.agent or ""]
   if not a then
     U.line(f, 1, { { "Preview", S.bold }, { "  no agent selected", S.dim } })
@@ -229,7 +234,8 @@ local function key(self, ev)
   local a = model.by_id[c.agent or ""]
   if c.remote then
     -- 只发给开遥控时的那个 agent，而且画面上显示的必须就是它；对不上就停，这个键不发
-    if ev.key == LEAVE or not a or a.id ~= c.remote then return set_remote(self, false) end
+    -- 窗格小到看不见它的屏幕时也停：看不见就不该往里打字
+    if ev.key == LEAVE or not a or a.id ~= c.remote or c.small then return set_remote(self, false) end
     return forward(self, a, ev)
   end
   local handler = NORMAL[ev.key]

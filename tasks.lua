@@ -153,6 +153,14 @@ local function spawn(self, args)
   local task = args.task or self:input { title = "New agent: what should it do?" }
   task = task and trim(task) or ""
   if task == "" then return { ok = false, error = "cancelled" } end
+  -- 目录不在了（比如选中的 agent 的 worktree 已经删掉）就不开：Rex 会悄悄改在家目录里跑，任务就做错地方了
+  local dir = args.cwd or a and a.cwd or rex.fs.home_dir()
+  local st = rex.fs.exists(dir) and rex.fs.stat(dir)
+  if not st or (st.is_dir == false) then
+    local msg = "The directory does not exist: " .. dir
+    act.say(self, msg, true)
+    return { ok = false, error = msg }
+  end
   local argv = {}
   for _, word in ipairs(settings.spawn or { "claude" }) do argv[#argv + 1] = word end
   argv[#argv + 1] = task
@@ -160,7 +168,7 @@ local function spawn(self, args)
   local r, err = rex.call("session.new_window", {
     session_id = session_id, focus = false, window_label = U.fit(task, 40),
     layout = { block = { flavor = "com.superlogical.terminal.shell", options = {
-      command = argv, cwd = args.cwd or a and a.cwd or rex.fs.home_dir(),
+      command = argv, cwd = dir,
     } } },
   })
   local id = r and r.block_ids and r.block_ids[1]

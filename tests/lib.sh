@@ -21,7 +21,9 @@ fail() {
 }
 pass() {
   # 只认日志级别。重启插件时 server 会记一行 INFO，里面带着 error="context canceled"，那不算问题
-  grep -E "agent_pets|lua" "$TMP/log" | grep -E "level=(WARN|ERROR)| (WARN|ERROR) |panic|traceback" && fail "the plugin logged problems"
+  # 故意弄坏东西的检查用 ALLOW（一个 grep -E 的式子）放过它预期会有的那几句警告
+  grep -E "agent_pets|lua" "$TMP/log" | grep -E "level=(WARN|ERROR)| (WARN|ERROR) |panic|traceback" |
+    grep -v -E "${ALLOW:-^\$never\$}" && fail "the plugin logged problems"
   echo "PASS $(basename "$0")"
 }
 # wait_for 说明 命令...：8 秒内命令成功就继续
@@ -38,8 +40,9 @@ shows_in() { screen "$1" | grep -q -F -- "$2"; }  # 某个窗格的画面里有�
 
 start_server() {
   mkdir -p "$TMP/config"
+  # spawn 默认换成一个什么都不做的命令：哪个检查忘了设，也不会真的起一个 agent。SETTINGS 里再写 spawn 会盖掉它
   ln -s "$ROOT" "$TMP/config/agent_pets"
-  echo "rex.plugin{ name = \"agent_pets\", module = \"agent_pets\", settings = { state = \"$TMP/state.json\", $SETTINGS } }" >"$TMP/config/init.lua"
+  echo "rex.plugin{ name = \"agent_pets\", module = \"agent_pets\", settings = { state = \"$TMP/state.json\", spawn = { \"/usr/bin/true\" }, $SETTINGS } }" >"$TMP/config/init.lua"
   # 假 agent：报告一次状态，然后把收到的每一行记到 got.<名字>。
   # 收到 status:<记录> 就改报那个状态，收到 say:<文字> 就把文字打到屏幕上，收到 quit 就退出（状态不清，像崩了一样）
   cat >"$TMP/agent.sh" <<'AGENT'

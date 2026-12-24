@@ -2,6 +2,7 @@
 # Corrupt, empty, non-object, 60 MB and unwritable state files: the bar must still work.
 . "$(dirname "$0")/lib.sh"
 mkdir "$TMP/st"
+ALLOW="does not hold a saved state|could not save"
 start_server
 A=$(agent alpha "state=done:app=alpha")
 open_bar
