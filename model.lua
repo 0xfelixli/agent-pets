@@ -198,6 +198,7 @@ function M.scan()
     return M.changed()
   end
   local found, changes = {}, {}
+  local alive, complete = {}, true -- 还在的终端；有会话没列出来就不算数
   for _, s in ipairs(all.sessions or {}) do
     local view = rex.call("session.view", { session_id = s.session_id })
     local tabs, labels = {}, {}
@@ -205,7 +206,9 @@ function M.scan()
       tabs[win.window_id], labels[win.window_id] = i, win.label
     end
     local blocks = rex.call("session.list_blocks", { session_id = s.session_id })
+    complete = complete and blocks ~= nil
     for _, b in ipairs(blocks and blocks.blocks or {}) do
+      alive[b.block_id] = true
       if M.bars[b.block_id] or M.peeks[b.block_id] then
         M.homes[b.block_id] = { session_id = s.session_id, owner = b.owner }
       end
@@ -226,10 +229,10 @@ function M.scan()
     end
   end
   M.by_id, M.error, M.scanned = found, nil, true
-  -- 终端关了，它的记号也不用留
+  -- 终端关了，它的记号也不用留。只看终端在不在，不看它有没有状态：刚开的 agent 还没报状态，任务名要留着
   for _, key in ipairs { "seen", "tasks" } do
     for id in pairs(M.store[key]) do
-      if not found[id] then M.store[key][id] = nil M.save() end
+      if complete and not alive[id] then M.store[key][id] = nil M.save() end
     end
   end
   M.sort()

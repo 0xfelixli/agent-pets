@@ -20,7 +20,9 @@ fail() {
   exit 1
 }
 pass() {
-  grep -E "agent_pets|lua" "$TMP/log" | grep -i -E "WARN|ERROR|panic|traceback" && fail "the plugin logged problems"
+  # 重启插件时 Rex 自己会记一行「连接断了，重新打开」，里面带 error= 字样，不算插件的问题
+  grep -E "agent_pets|lua" "$TMP/log" | grep -v "connection to its Rex server ended" |
+    grep -i -E "WARN|ERROR|panic|traceback" && fail "the plugin logged problems"
   echo "PASS $(basename "$0")"
 }
 # wait_for 说明 命令...：8 秒内命令成功就继续

@@ -8,6 +8,7 @@
 --   ui.lua     画面上共用的：样式、量宽度、agent 叫什么
 --   bar.lua    宠物栏窗格 felix.pets.bar
 --   peek.lua   预览和遥控窗格 felix.pets.peek
+--   tasks.lua  功能模块：猫和任务绑起来，新开 agent，读外面的派发记录和待办清单
 --
 -- 功能模块是一张表，放进下面的 model.features，下面这些字段都可以不写：
 --   methods   = { 名字 = { title, description, keys, args, run = function(bar, args) end } }  并进宠物栏的方法，带按键的必须有 title
@@ -28,6 +29,7 @@ local model = require("agent_pets.model")
 local bar = require("agent_pets.bar")
 
 model.features = {
+  require("agent_pets.tasks"), -- 排第一：猫叫什么，任务名说了算
   { on_change = bar.titles },
 }
 
